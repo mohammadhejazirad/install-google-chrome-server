@@ -82,18 +82,32 @@ BASE="chrome/$LATEST/$PLATFORM"
 ZIP="$TMP/chrome.zip"
 EXPECTED="$(jq -r '.sha256' <<<"$ENTRY")"
 
-if [[ "$(jq -r '.split' <<<"$ENTRY")" == "true" ]]; then
+# Releases are the primary download source. Fall back to the legacy Git parts
+# only for already-mirrored v1 manifests (during migration).
+ASSET="chrome-$PLATFORM.zip"
+RELEASE_URL="https://github.com/$REPO/releases/download/chrome-$LATEST/$ASSET"
+echo "Downloading $ASSET from GitHub Releases..."
+if curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 900 \
+    "$RELEASE_URL" -o "$ZIP"; then
+  echo "Release download succeeded."
+elif [[ "$(jq -r '.schema // 1' "$TMP/manifest.json")" == "1" ]]; then
+  echo "Release unavailable; trying legacy chunk mirror..." >&2
   : > "$ZIP"
-  while IFS= read -r part; do
-    [[ "$part" =~ ^chrome\.zip\.part-[0-9]{3}$ ]] || { echo "Unsafe part name: $part"; exit 1; }
-    echo "Downloading $part"
-    curl -fL --retry 5 --retry-all-errors "$RAW/$BASE/$part" >> "$ZIP"
-  done < <(jq -r '.parts[]' <<<"$ENTRY")
+  if [[ "$(jq -r '.split' <<<"$ENTRY")" == "true" ]]; then
+    while IFS= read -r part; do
+      [[ "$part" =~ ^chrome\.zip\.part-[0-9]{3}$ ]] || { echo "Unsafe part name: $part"; exit 1; }
+      curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 600 \
+        "$RAW/$BASE/$part" >> "$ZIP"
+    done < <(jq -r '.parts[]' <<<"$ENTRY")
+  else
+    curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 600 \
+      "$RAW/$BASE/chrome.zip" -o "$ZIP"
+  fi
 else
-  curl -fL --retry 5 --retry-all-errors "$RAW/$BASE/chrome.zip" -o "$ZIP"
+  echo "GitHub Releases download failed and no legacy fallback is available." >&2
+  exit 1
 fi
 
-[[ "$(stat -c%s "$ZIP")" == "$(jq -r '.original_size' <<<"$ENTRY")" ]] || { echo "Incorrect archive size"; exit 1; }
 ACTUAL="$(sha256sum "$ZIP" | awk '{print $1}')"
 [[ "$ACTUAL" == "$EXPECTED" ]] || { echo "SHA256 verification failed."; exit 1; }
 unzip -t "$ZIP" >/dev/null
