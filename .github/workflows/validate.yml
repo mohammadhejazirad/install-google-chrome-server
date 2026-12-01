@@ -20,6 +20,7 @@ jobs:
         run: |
           bash -n scripts/install-chrome.sh
           bash -n scripts/mirror-chrome.sh
+          bash -n scripts/mirror-chrome-releases.sh
       - name: Check manifest schema and mirrored files
         shell: bash
         run: |
@@ -29,9 +30,17 @@ jobs:
             version="$(jq -r '.version' <<<"$entry")"
             platform="$(jq -r '.platform' <<<"$entry")"
             dir="chrome/$version/$platform"
-            test -s "$dir/metadata.json"
-            jq -e --argjson entry "$entry" '. == $entry' "$dir/metadata.json"
-            while IFS= read -r part; do
-              test -s "$dir/$part"
-            done < <(jq -r '.parts[]' <<<"$entry")
+            if [[ "$(jq -r '.schema' manifest.json)" == "1" ]]; then
+              # Legacy schema 1 stored binary chunks in the Git tree.
+              test -s "$dir/metadata.json"
+              jq -e --argjson entry "$entry" '. == $entry' "$dir/metadata.json"
+              while IFS= read -r part; do
+                test -s "$dir/$part"
+              done < <(jq -r '.parts[]' <<<"$entry")
+            else
+              # Schema 2 points to versioned GitHub Releases, never binary Git blobs.
+              jq -e '.schema == 2 and .release_tag and
+                (.builds | all(.[]; (.asset | test("^chrome-linux(64|-arm64)[.]zip$")) and
+                (.sha256 | test("^[a-f0-9]{64}$"))))' manifest.json
+            fi
           done < <(jq -c '.builds[]' manifest.json)
