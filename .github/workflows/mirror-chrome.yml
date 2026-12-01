@@ -11,6 +11,11 @@ on:
         required: true
         default: "linux64,linux-arm64"
         type: string
+      force_sync:
+        description: "Force re-download even when current files exist"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -35,6 +40,7 @@ jobs:
       - name: Mirror Chrome
         env:
           PLATFORMS: ${{ inputs.platforms || 'linux64,linux-arm64' }}
+          FORCE_SYNC: ${{ inputs.force_sync == true && '1' || '0' }}
         run: bash scripts/mirror-chrome.sh
 
       - name: Validate generated mirror
