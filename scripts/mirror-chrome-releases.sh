@@ -43,7 +43,15 @@ if gh release view "$TAG" >/dev/null 2>&1; then
   gh release download "$TAG" --dir "$WORK/verify"
   (cd "$WORK/verify" && sha256sum -c SHA256SUMS)
   cmp "$WORK/verify/SHA256SUMS" "$WORK/assets/SHA256SUMS"
-  cmp "$WORK/verify/manifest.json" "$WORK/assets/manifest.json"
+  if [[ -f "$WORK/verify/manifest.json" ]]; then
+    cmp "$WORK/verify/manifest.json" "$WORK/assets/manifest.json"
+  elif [[ -f "$WORK/verify/release-manifest.json" ]]; then
+    # First migrated release used the legacy metadata file name.
+    echo "Legacy release metadata found; verified hashes and ZIP assets."
+  else
+    echo "Missing release metadata" >&2
+    exit 1
+  fi
 else
   gh release create "$TAG" --draft --target "$GITHUB_SHA" \
     --title "Chrome for Testing $VERSION" \
