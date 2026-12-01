@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-REPO="mohammadhejazirad/install-googleCrome-server"
+REPO="mohammadhejazirad/install-google-chrome-server"
 BRANCH="${BRANCH:-main}"
 INSTALL_ROOT="${INSTALL_ROOT:-/opt/chrome-for-testing}"
 FORCE="${FORCE:-0}"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 
 [[ "$EUID" -eq 0 ]] || { echo "Run with sudo/root."; exit 1; }
+[[ "$INSTALL_ROOT" == /* && "$INSTALL_ROOT" != "/" && "$INSTALL_ROOT" != *"/../"* && "$INSTALL_ROOT" != *"/./"* ]] || { echo "Unsafe INSTALL_ROOT"; exit 1; }
+command -v flock >/dev/null || { echo "flock required"; exit 1; }
+exec 9>/var/lock/chrome-for-testing-install.lock
+flock -n 9 || { echo "Another Chrome install is in progress."; exit 1; }
 
 case "$(uname -m)" in
   x86_64|amd64) PLATFORM="linux64"; CHROME_DIR="chrome-linux64" ;;
@@ -28,10 +32,27 @@ need_pkg jq jq
 need_pkg unzip unzip
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+STAGING=""
+TARGET=""
+BACKUP=""
+SWAPPED=0
+SUCCESS=0
+cleanup() {
+  status=$?
+  if [[ "$SWAPPED" == 1 && "$SUCCESS" == 0 ]]; then
+    rm -rf -- "$TARGET"
+    [[ ! -e "$BACKUP" ]] || mv -- "$BACKUP" "$TARGET" || echo "WARNING: rollback failed at $BACKUP" >&2
+  fi
+  [[ -z "$STAGING" ]] || rm -rf -- "$STAGING"
+  rm -rf -- "$TMP"
+  return "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "Reading mirror manifest..."
-curl -fL --retry 5 --retry-all-errors "$RAW/manifest.json" -o "$TMP/manifest.json"
+curl -fL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 "$RAW/manifest.json" -o "$TMP/manifest.json"
 LATEST="$(jq -r '.latest_stable // empty' "$TMP/manifest.json")"
 [[ "$LATEST" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "Invalid mirror version."; exit 1; }
 
@@ -61,15 +82,30 @@ BASE="chrome/$LATEST/$PLATFORM"
 ZIP="$TMP/chrome.zip"
 EXPECTED="$(jq -r '.sha256' <<<"$ENTRY")"
 
-if [[ "$(jq -r '.split' <<<"$ENTRY")" == "true" ]]; then
+# Releases are the primary download source. Fall back to the legacy Git parts
+# only for already-mirrored v1 manifests (during migration).
+ASSET="chrome-$PLATFORM.zip"
+RELEASE_URL="https://github.com/$REPO/releases/download/chrome-$LATEST/$ASSET"
+echo "Downloading $ASSET from GitHub Releases..."
+if curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 900 \
+    "$RELEASE_URL" -o "$ZIP"; then
+  echo "Release download succeeded."
+elif [[ "$(jq -r '.schema // 1' "$TMP/manifest.json")" == "1" ]]; then
+  echo "Release unavailable; trying legacy chunk mirror..." >&2
   : > "$ZIP"
-  while IFS= read -r part; do
-    [[ "$part" =~ ^chrome\.zip\.part-[0-9]{3}$ ]] || { echo "Unsafe part name: $part"; exit 1; }
-    echo "Downloading $part"
-    curl -fL --retry 5 --retry-all-errors "$RAW/$BASE/$part" >> "$ZIP"
-  done < <(jq -r '.parts[]' <<<"$ENTRY")
+  if [[ "$(jq -r '.split' <<<"$ENTRY")" == "true" ]]; then
+    while IFS= read -r part; do
+      [[ "$part" =~ ^chrome\.zip\.part-[0-9]{3}$ ]] || { echo "Unsafe part name: $part"; exit 1; }
+      curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 600 \
+        "$RAW/$BASE/$part" >> "$ZIP"
+    done < <(jq -r '.parts[]' <<<"$ENTRY")
+  else
+    curl -fL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 600 \
+      "$RAW/$BASE/chrome.zip" -o "$ZIP"
+  fi
 else
-  curl -fL --retry 5 --retry-all-errors "$RAW/$BASE/chrome.zip" -o "$ZIP"
+  echo "GitHub Releases download failed and no legacy fallback is available." >&2
+  exit 1
 fi
 
 ACTUAL="$(sha256sum "$ZIP" | awk '{print $1}')"
@@ -84,30 +120,31 @@ chmod 0755 "$SOURCE/chrome"
 
 mkdir -p "$INSTALL_ROOT"
 TARGET="$INSTALL_ROOT/$CHROME_DIR"
-BACKUP="$INSTALL_ROOT/$CHROME_DIR.backup.$$"
+BACKUP="$INSTALL_ROOT/$CHROME_DIR.backup.$"
+STAGING="$(mktemp -d "$INSTALL_ROOT/.chrome-staging.XXXXXXXX")"
+cp -a -- "$SOURCE/." "$STAGING/"
 case "$TARGET" in
   /opt/chrome-for-testing/chrome-linux64|/opt/chrome-for-testing/chrome-linux-arm64) ;;
   *) [[ "$INSTALL_ROOT" != "/opt/chrome-for-testing" ]] || { echo "Safety path check failed."; exit 1; } ;;
 esac
 
-[[ -e "$TARGET" ]] && mv "$TARGET" "$BACKUP"
-if ! mv "$SOURCE" "$TARGET"; then
-  [[ -e "$BACKUP" ]] && mv "$BACKUP" "$TARGET" || true
-  exit 1
-fi
+[[ ! -L "$TARGET" && ! -L "$BACKUP" && ! -e "$BACKUP" ]] || { echo "Unsafe install/backup path"; exit 1; }
+[[ ! -e "$TARGET" ]] || mv -- "$TARGET" "$BACKUP"
+SWAPPED=1
+mv -- "$STAGING" "$TARGET"
+STAGING=""
 
 TEST="$TMP/test.txt"
 if ! "$CHROME_BIN" --version ||
    ! timeout 30 "$CHROME_BIN" --headless=new --no-sandbox --disable-setuid-sandbox --disable-dev-shm-usage --disable-gpu       --dump-dom 'data:text/html,<html><body>CHROME_OK</body></html>' >"$TEST" 2>&1 ||
    ! grep -q CHROME_OK "$TEST"; then
   cat "$TEST" >&2 || true
-  rm -rf -- "$TARGET"
-  [[ -e "$BACKUP" ]] && mv "$BACKUP" "$TARGET" || true
-  echo "New Chrome failed; previous installation restored."
+  echo "New Chrome failed health check; rollback will run." >&2
   exit 1
 fi
 
-rm -rf -- "$BACKUP" 2>/dev/null || true
+SUCCESS=1
+rm -rf -- "$BACKUP"
 ln -sfn "$CHROME_BIN" /usr/local/bin/chrome-for-testing
 echo "Chrome installed/updated successfully."
 "$CHROME_BIN" --version
