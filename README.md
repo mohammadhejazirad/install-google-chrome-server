@@ -1,48 +1,90 @@
-# Chrome for Testing Mirror
+# Chrome for Testing — GitHub Releases mirror
 
-Public mirror for Chrome for Testing binaries used by Puppeteer/Browsershot/Laravel on Linux servers.
+**English** | [فارسی](#راهنمای-فارسی)
 
-## What it does
+A selective public mirror of the latest **Stable Chrome for Testing** Linux ZIPs for server automation, Puppeteer and Laravel Browsershot. Archives are now distributed through **versioned GitHub Releases** rather than large Git blobs.
 
-- Weekly GitHub Action, every Wednesday at 03:23 UTC (06:53 Iran time), with manual runs also available (`workflow_dispatch`).
-- Mirrors only the latest **Stable** Chrome for Testing version from Google's official stable-channel catalog.
-- Removes older version directories after requested downloads succeed; older files remain in Git history.
-- Supports `linux64` and `linux-arm64` (ARM64 is available from CfT v153+).
-- Stores files under `chrome/<version>/<platform>/`.
-- Skips downloads and commits when the same stable version is already mirrored and file parts are present; use the manual `force_sync` option to download again.
-- Files larger than 95,000,000 bytes are split into 90 MiB parts so each Git object stays below GitHub's 100 MB hard limit.
-- Generates `manifest.json` with version, SHA-256, original size, source URL and part list.
-- Server installer detects x86_64/ARM64, compares the installed version with the mirror, downloads/reassembles parts, verifies SHA-256, installs atomically, and rolls back if the new browser fails its headless smoke test.
+## English
 
-## Run the mirror
+### What it does
 
-The workflow runs automatically once it is on the repository's default branch and GitHub Actions is enabled with permission to push commits to that branch. No personal access token is needed; it uses `GITHUB_TOKEN` with `contents: write`. Branch protection must allow the workflow's push.
+- Runs each Wednesday at 03:23 UTC, with an optional manually triggered `force_sync` verification.
+- Fetches the official Google Chrome for Testing Stable catalog.
+- Downloads `linux64` (amd64) and `linux-arm64`, verifies ZIP integrity and SHA-256, then publishes a version-tagged Release.
+- Publishes `SHA256SUMS` and `manifest.json` alongside the ZIP archives.
+- Updates a small root `manifest.json` only after the release is successfully published and verified.
+- Preserves historical Releases; does **not** continuously add large ZIPs to Git history.
+- The VPS installer detects system architecture, verifies size and SHA-256, stages replacement and checks the browser before accepting the update.
 
-To run immediately, open **Actions → Mirror Chrome for Testing → Run workflow** and choose the platforms. Set `force_sync=true` to re-download the current version. Both scheduled and manual runs retain one stable version. If a requested platform is unavailable in the stable catalog, the workflow fails without publishing a new mirror.
+### Install on Ubuntu/Debian VPS
 
-GitHub may delay scheduled runs. In public repositories, scheduled workflows are disabled after 60 days without repository activity; re-enable the workflow from Actions if this happens.
-
-## Install/update on a Linux server
+Download the installer, inspect it, and then run as root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mohammadhejazirad/install-google-chrome-server/main/scripts/install-chrome.sh -o /tmp/install-chrome.sh
+curl -fL https://raw.githubusercontent.com/mohammadhejazirad/install-google-chrome-server/main/scripts/install-chrome.sh -o /tmp/install-chrome.sh
+less /tmp/install-chrome.sh
 sudo bash /tmp/install-chrome.sh
 ```
 
-For x86_64 the final path is:
+Once installed (amd64):
 
 ```text
 /opt/chrome-for-testing/chrome-linux64/chrome
 ```
 
-Laravel/Puppeteer:
+For Laravel / Browsershot / Puppeteer:
 
 ```env
 PUPPETEER_EXECUTABLE_PATH=/opt/chrome-for-testing/chrome-linux64/chrome
 ```
 
-On ARM64 the path is `/opt/chrome-for-testing/chrome-linux-arm64/chrome`.
+For ARM64, the binary path is `/opt/chrome-for-testing/chrome-linux-arm64/chrome`. Note: Chrome's Linux ARM64 availability depends on the upstream Chrome for Testing catalog.
 
-## Notes
+### Force an update / release check
 
-The installer uses a lock to prevent concurrent updates and stages the new version on the destination filesystem before replacing the old version.\n\nThe workflow intentionally commits binary parts to this public repository. Only one version is kept in the current tree, but Git history still grows with each update. The schedule updates the GitHub mirror; run the installer on your server when you want to install/update Chrome there.
+Open **Actions → Mirror Chrome for Testing → Run workflow**. Set `force_sync` to re-fetch and compare already-published release assets; immutable version tags are not replaced. A normal scheduled run skips versions already published.
+
+### Important notes
+
+- The server must reach the GitHub release asset download redirects; some Iranian VPS providers might block these hosts even when `github.com` is reachable.
+- GitHub releases are not a substitute for official vendor signatures; hashes compare the downloaded asset with published metadata.
+- The old split-file version is preserved in historical Git commits but is no longer updated. Git history itself is **not** rewritten, so existing clones remain compatible.
+- Review Chrome for Testing redistribution rights and Google's applicable terms before operating a public mirror.
+- This project does not provide all Ubuntu packages needed for Chrome runtime dependencies.
+
+## راهنمای فارسی
+
+این پروژه نسخه **Stable** مرورگر Chrome for Testing را برای سرورهای لینوکسی از منبع رسمی گوگل دریافت می‌کند و به‌جای ذخیره فایل‌های چندصد مگابایتی داخل Git، در **GitHub Releases** منتشر می‌کند.
+
+### نصب روی سرور لینوکسی
+
+```bash
+curl -fL https://raw.githubusercontent.com/mohammadhejazirad/install-google-chrome-server/main/scripts/install-chrome.sh -o /tmp/install-chrome.sh
+less /tmp/install-chrome.sh
+sudo bash /tmp/install-chrome.sh
+```
+
+برای Ubuntu / Debian ابتدا اطمینان حاصل کنید مخازن پیش‌فرض سیستم به‌درستی کار می‌کنند؛ نصب‌کننده ممکن است وابستگی‌های موردنیاز Chrome را از آن‌ها دریافت کند.
+
+### مسیر اجرای Chrome
+
+- معماری x86_64: `/opt/chrome-for-testing/chrome-linux64/chrome`
+- معماری ARM64: `/opt/chrome-for-testing/chrome-linux-arm64/chrome` (در صورت وجود نسخه رسمی)
+
+نمونه برای Laravel Browsershot:
+
+```env
+PUPPETEER_EXECUTABLE_PATH=/opt/chrome-for-testing/chrome-linux64/chrome
+```
+
+### به‌روزرسانی خودکار و دستی
+
+GitHub Actions هر چهارشنبه کاتالوگ نسخه Stable را بررسی می‌کند. اگر نسخه جدید وجود داشته باشد ZIPهای رسمی را دانلود و بررسی می‌کند، Release جداگانه می‌سازد و سپس `manifest.json` را به‌روزرسانی می‌کند. برای اجرای دستی، در قسمت **Actions** گزینه **Mirror Chrome for Testing** و سپس **Run workflow** را انتخاب کنید. گزینه `force_sync` برای بررسی دوباره فایل‌های منتشرشده است.
+
+### نکات امنیتی و محدودیت‌ها
+
+- دسترسی به فایل‌های GitHub Releases را حتماً روی VPS ایران تست کنید؛ صرف باز شدن GitHub کافی نیست.
+- فایل‌ها با SHA-256 بررسی می‌شوند؛ این روش جایگزین امضای مستقل تأمین‌کننده نیست.
+- بسته‌های سیستم‌عامل و کتابخانه‌های موردنیاز Chrome بخشی از این Mirror نیستند.
+- این انتقال فقط فایل‌های فعلی را از شاخه اصلی آینده حذف می‌کند و تاریخچه قبلی Git را سبک نمی‌کند.
+- قبل از بازنشر عمومی فایل‌های Chrome، شرایط مجوز و بازتوزیع آن‌ها را بررسی کنید.
