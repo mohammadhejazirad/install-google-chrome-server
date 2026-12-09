@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "latest_stable": "158.0.8127.107",
-  "generated_at": "2026-12-03T02:44:34Z",
+  "latest_stable": "159.0.8154.59",
+  "generated_at": "2026-12-09T17:02:59Z",
   "builds": [
     {
-      "version": "158.0.8127.107",
+      "version": "159.0.8154.59",
       "platform": "linux64",
-      "source_url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip",
-      "sha256": "6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7",
-      "original_size": 208053173,
+      "source_url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip",
+      "sha256": "90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423",
+      "original_size": 208943154,
       "split": true,
       "parts": [
         "chrome.zip.part-000",
@@ -17,11 +17,11 @@
       ]
     },
     {
-      "version": "158.0.8127.107",
+      "version": "159.0.8154.59",
       "platform": "linux-arm64",
-      "source_url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux-arm64/chrome-linux-arm64.zip",
-      "sha256": "18368baabebfa6cef247752a0c2778f431ed03c3940f64befea8b8fe2cee6d10",
-      "original_size": 205800827,
+      "source_url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux-arm64/chrome-linux-arm64.zip",
+      "sha256": "fe56e982b4c76a71884a0ebc624ad8c0e47a8b64675bca90e588036adfac3fe9",
+      "original_size": 207208211,
       "split": true,
       "parts": [
         "chrome.zip.part-000",
