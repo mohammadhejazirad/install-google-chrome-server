@@ -1,0 +1,13 @@
+{
+  "version": "159.0.8154.107",
+  "platform": "linux64",
+  "source_url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip",
+  "sha256": "76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c",
+  "original_size": 208992101,
+  "split": true,
+  "parts": [
+    "chrome.zip.part-000",
+    "chrome.zip.part-001",
+    "chrome.zip.part-002"
+  ]
+}
